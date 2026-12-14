@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Local cross-validation with the teacher's run.py.
-# Usage: bash scripts/cv.sh [params_json]     e.g. bash scripts/cv.sh '{"calendar_features": false}'
+# Validation croisée locale avec le run.py du prof.
+# Usage : bash scripts/cv.sh [params_json]   ex. bash scripts/cv.sh '{"calendar_features": false}'
 set -e
 PARAMS=${1:-"{}"}
 NF=5
@@ -12,4 +12,8 @@ for f in $(seq 0 $((NF-1))); do
       --truth data/cv_fold$f/truth.csv --params "$PARAMS" --out results/pred_fold$f.csv \
       | grep "Score" | tee -a results/cv_scores.txt
 done
-python -c "import re;v=[float(re.findall(r'([\d.]+) h',l)[0]) for l in open('results/cv_scores.txt')];print(f'MAE CV moyenne ({len(v)} folds) : {sum(v)/len(v):.3f} h  | params = $PARAMS')"
+python - "$PARAMS" <<'PY'
+import re, sys
+v = [float(re.findall(r'([\d.]+) h', l)[0]) for l in open('results/cv_scores.txt')]
+print(f"MAE CV moyenne ({len(v)} folds) : {sum(v)/len(v):.3f} h  | params = {sys.argv[1]}")
+PY
