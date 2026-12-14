@@ -1,5 +1,0 @@
-Score (MAE over all test days) : 3.477 h
-Score (MAE over all test days) : 3.508 h
-Score (MAE over all test days) : 2.906 h
-Score (MAE over all test days) : 3.462 h
-Score (MAE over all test days) : 2.813 h

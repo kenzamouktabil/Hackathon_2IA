@@ -1,0 +1,6 @@
+data/
+results/
+env/
+__pycache__/
+*.zip
+predictions.csv
