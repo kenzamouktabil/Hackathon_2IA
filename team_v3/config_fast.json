@@ -1,1 +1,0 @@
-{"n_seeds": 2, "daily_rounds": 800, "daily_lr": 0.04, "hourly_frac": 0.3, "hourly_rounds": 300, "unet_epochs": 8, "unet_seeds": 1, "unet_base": 32}

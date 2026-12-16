@@ -99,7 +99,8 @@ def _to_device_normalized(A, norm):
     return torch.from_numpy(norm(A).astype(np.float32)).to(DEVICE)
 
 
-def train_unet(A, di, h, train_mask, epochs=8, bs=256, lr=2e-3, seed=0, lam=0.05, base=32, verbose=True):
+def train_unet(A, di, h, train_mask, epochs=8, bs=256, lr=2e-3, seed=0, lam=0.05, base=32, verbose=True,
+               weights=None):
     torch.manual_seed(seed); np.random.seed(seed)
     rows = di.row.values[train_mask]; lo = di.lo.values[train_mask]; hi = di.hi.values[train_mask]
     widx = windows(A, rows, lo, hi)
@@ -109,6 +110,8 @@ def train_unet(A, di, h, train_mask, epochs=8, bs=256, lr=2e-3, seed=0, lam=0.05
     At = _to_device_normalized(A, norm)
     Wt = torch.from_numpy(widx).to(DEVICE)
     Yt = torch.from_numpy(Y).to(DEVICE); Mt = torch.from_numpy(M).float().to(DEVICE)
+    Wd = torch.ones(len(rows), device=DEVICE) if weights is None else \
+        torch.as_tensor(np.asarray(weights, dtype=np.float32), device=DEVICE)
     model = UNet1D(A.shape[1], base=base).to(DEVICE)
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-4)
     n = len(rows); steps = epochs * ((n + bs - 1) // bs)
@@ -121,14 +124,16 @@ def train_unet(A, di, h, train_mask, epochs=8, bs=256, lr=2e-3, seed=0, lam=0.05
         for a in range(0, n, bs):
             b = perm[a:a + bs]
             x = At[Wt[b]].transpose(1, 2)  # B x C x 72
-            y = Yt[b]; m = Mt[b]
+            y = Yt[b]; m = Mt[b]; wb = Wd[b]
             with torch.autocast(device_type=DEVICE.type, dtype=torch.float16, enabled=amp):
                 logit = model(x)
             logit = logit.float()
-            l1 = (bce(logit, y) * m).sum() / m.sum().clamp(min=1)
+            mw = m * wb[:, None]
+            l1 = (bce(logit, y) * mw).sum() / mw.sum().clamp(min=1e-6)
             p = torch.sigmoid(logit)
             full = m.sum(1) >= 20
-            l2 = ((p * m).sum(1) - (y * m).sum(1)).abs()[full].mean() if full.any() else 0 * l1
+            l2 = ((((p * m).sum(1) - (y * m).sum(1)).abs() * wb)[full].sum() / wb[full].sum().clamp(min=1e-6)
+                  if full.any() else 0 * l1)
             loss = l1 + lam * l2
             opt.zero_grad(set_to_none=True)
             scaler.scale(loss).backward(); scaler.step(opt); scaler.update(); sched.step()
