@@ -11,20 +11,23 @@ import torch.nn as nn
 
 CH = ["t", "u", "td", "dpd", "rr", "rg", "vt", "vx", "i5", "dt_i5", "dpd_i5", "vpd", "rr_cum6", "h_since_rain",
       "h_humid_run"]
+# raw measurements only (no variable computed with a physical formula), for the ablation without physics
+RAW_CH = ["t", "u", "rr", "rg", "vt", "vx", "i5", "rr_cum6", "h_since_rain", "h_humid_run"]
 STATIC = ["altitude", "latitude"]
 W_BEFORE, W_AFTER = 24, 24  # hours of context on each side of the target day
 
 
-def build_arrays(hg, stations, post_value=None, regime_date=pd.Timestamp("2018-04-01")):
+def build_arrays(hg, stations, post_value=None, regime_date=pd.Timestamp("2018-04-01"), ch=None):
     """Return (A: hours x channels float32, day_index DataFrame with the row of hour 1 of each day, hourly h)."""
     hg = hg.reset_index(drop=True)
-    A = np.zeros((len(hg), len(CH) * 2 + len(STATIC) + 5), dtype=np.float32)
-    for j, c in enumerate(CH):
+    ch = CH if ch is None else ch
+    A = np.zeros((len(hg), len(ch) * 2 + len(STATIC) + 5), dtype=np.float32)
+    for j, c in enumerate(ch):
         v = hg[c].values.astype(np.float32)
         A[:, j] = np.nan_to_num(v)
-        A[:, len(CH) + j] = np.isnan(v)
+        A[:, len(ch) + j] = np.isnan(v)
     st = stations.set_index("station_id")
-    k = 2 * len(CH)
+    k = 2 * len(ch)
     for c in STATIC:
         A[:, k] = hg.station_id.map(st[c]).values; k += 1
     A[:, k] = np.sin(2 * np.pi * hg.heure / 24); k += 1
@@ -44,10 +47,10 @@ def build_arrays(hg, stations, post_value=None, regime_date=pd.Timestamp("2018-0
 
 
 class Norm:
-    def fit(self, A, rows):
+    def fit(self, A, rows, nc=None):
         s = A[rows]
         self.mu = s.mean(0); self.sd = s.std(0) + 1e-6
-        nc = len(CH)
+        nc = len(CH) if nc is None else nc
         self.mu[nc:2 * nc] = 0; self.sd[nc:2 * nc] = 1  # masks unchanged
         return self
 
@@ -100,11 +103,11 @@ def _to_device_normalized(A, norm):
 
 
 def train_unet(A, di, h, train_mask, epochs=8, bs=256, lr=2e-3, seed=0, lam=0.05, base=32, verbose=True,
-               weights=None):
+               weights=None, nc=None):
     torch.manual_seed(seed); np.random.seed(seed)
     rows = di.row.values[train_mask]; lo = di.lo.values[train_mask]; hi = di.hi.values[train_mask]
     widx = windows(A, rows, lo, hi)
-    norm = Norm().fit(A, widx[::7].ravel())
+    norm = Norm().fit(A, widx[::7].ravel(), nc=nc)
     Y = h[rows[:, None] + np.arange(24)[None, :]]
     M = ~np.isnan(Y); Y = np.nan_to_num(Y)
     At = _to_device_normalized(A, norm)
